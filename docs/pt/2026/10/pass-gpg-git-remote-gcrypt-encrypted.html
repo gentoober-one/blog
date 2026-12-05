@@ -1,0 +1,362 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex,nofollow"><link rel="canonical" href="https://gentoober.blogspot.com/2026/10/pass-gpg-git-remote-gcrypt-encrypted.html"><title>pass + GPG + git-remote-gcrypt: sincronizando um password store criptografado com o GitHub | Gentoober</title><style>*{box-sizing:border-box}html{color-scheme:light dark;color:#eef2f8;background:#10151d;font:18px/1.65 system-ui,sans-serif}body{margin:0}header,main,footer{max-width:840px;margin:auto;padding:1rem 1.2rem}header{border-bottom:1px solid #394151;font-weight:700}a{color:#a8cdff;overflow-wrap:anywhere}h1{overflow-wrap:anywhere;font-size:clamp(1.75rem,5vw,3rem);line-height:1.14}h2,h3{line-height:1.25}.date,footer,small{color:#afbac9}li{margin:.6rem 0}pre{background:#1b2534;border:1px solid #394151;border-radius:.5rem;padding:.8rem;font-size:.85rem;overflow:auto}code{font-family:ui-monospace,monospace}img{max-width:100%;height:auto}footer{border-top:1px solid #394151;font-size:.85rem}blockquote{border-left:3px solid #a8cdff;margin-left:0;padding-left:1rem}</style></head><body><header><a href="/blog/pt/">Gentoober / Acervo</a></header><main><article><p class="date"><time datetime="2026-10-31T19:11:16.522-07:00">2026-10-31</time> &#183; <a href="https://gentoober.blogspot.com/2026/10/pass-gpg-git-remote-gcrypt-encrypted.html">Original no Blogger</a> &#183; <a href="/blog/en/2026/10/pass-gpg-git-remote-gcrypt-encrypted.html">Read in English</a></p><h1>pass + GPG + git-remote-gcrypt: sincronizando um password store criptografado com o GitHub</h1><p>A ideia era simples: manter minhas senhas no terminal com <code>pass</code>, versionar os arquivos criptografados com Git, e manter um backup criptografado no GitHub. A parte interessante &#233; que guardar arquivos <code>.gpg</code> num reposit&#243;rio Git n&#227;o &#233; bem a mesma coisa que criptografar o reposit&#243;rio inteiro.</p>
+<p>Eu queria as duas coisas: senhas individuais criptografadas localmente com GPG, e um reposit&#243;rio Git remoto criptografado de novo antes de qualquer coisa ser enviada. A configura&#231;&#227;o final usa <strong>pass + GnuPG + Git + git-remote-gcrypt + SSH</strong>.</p>
+<p>Este texto cobre a instala&#231;&#227;o do zero, a sincroniza&#231;&#227;o, a restaura&#231;&#227;o em outra m&#225;quina, e os problemas de GPG/WSL que encontrei no caminho.</p>
+<p><strong>Pr&#233;-requisito:</strong> a configura&#231;&#227;o abaixo assume que voc&#234; j&#225; tem uma chave GPG configurada. Se ainda precisar de uma, a se&#231;&#227;o 3 mostra como criar antes de inicializar o <code>pass</code>.</p>
+<p><strong>Ambiente:</strong> GNU/Linux (Ubuntu/WSL2)<br>
+<strong>Gerenciador de senhas:</strong> pass<br>
+<strong>Criptografia local:</strong> GnuPG<br>
+<strong>Controle de vers&#227;o:</strong> Git<br>
+<strong>Criptografia remota:</strong> git-remote-gcrypt<br>
+<strong>Transporte:</strong> OpenSSH<br>
+<strong>Remoto:</strong> GitHub</p>
+<h3 id="1-how-the-whole-thing-works">1. Como tudo isso funciona</h3>
+<p>Existem duas camadas de criptografia separadas.</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>                +-------------------------+</span></span>
+<span class="line"><span>                |       pass CLI          |</span></span>
+<span class="line"><span>                |  generate/show/insert   |</span></span>
+<span class="line"><span>                +------------+------------+</span></span>
+<span class="line"><span>                             |</span></span>
+<span class="line"><span>                             v</span></span>
+<span class="line"><span>                +-------------------------+</span></span>
+<span class="line"><span>                |       GnuPG             |</span></span>
+<span class="line"><span>                |  Criptografa cada senha |</span></span>
+<span class="line"><span>                +------------+------------+</span></span>
+<span class="line"><span>                             |</span></span>
+<span class="line"><span>                             v</span></span>
+<span class="line"><span>                +-------------------------+</span></span>
+<span class="line"><span>                |  ~/.password-store      |</span></span>
+<span class="line"><span>                |  *.gpg + hist&#243;rico Git |</span></span>
+<span class="line"><span>                +------------+------------+</span></span>
+<span class="line"><span>                             |</span></span>
+<span class="line"><span>                             v</span></span>
+<span class="line"><span>                +-------------------------+</span></span>
+<span class="line"><span>                |   git-remote-gcrypt     |</span></span>
+<span class="line"><span>                |  Criptografa obj. Git   |</span></span>
+<span class="line"><span>                +------------+------------+</span></span>
+<span class="line"><span>                             |</span></span>
+<span class="line"><span>                             v</span></span>
+<span class="line"><span>                +-------------------------+</span></span>
+<span class="line"><span>                |    Transporte SSH       |</span></span>
+<span class="line"><span>                |        GitHub           |</span></span>
+<span class="line"><span>                +-------------------------+</span></span></code></pre>
+<p>O <code>pass</code> criptografa cada entrada de senha individualmente. O Git rastreia as mudan&#231;as. O <code>git-remote-gcrypt</code> criptografa a representa&#231;&#227;o do reposit&#243;rio armazenada no GitHub.</p>
+<p>O SSH cuida da autentica&#231;&#227;o e do transporte. Ele n&#227;o substitui a criptografia do GPG, e um push normal do Git com arquivos de senha criptografados n&#227;o criptografa automaticamente o resto do hist&#243;rico Git.</p>
+<h3 id="2-installing-the-dependencies">2. Instalando as depend&#234;ncias</h3>
+<p>No Ubuntu ou Debian:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>sudo apt update</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>sudo apt install -y \</span></span>
+<span class="line"><span>    pass \</span></span>
+<span class="line"><span>    gnupg \</span></span>
+<span class="line"><span>    git \</span></span>
+<span class="line"><span>    git-remote-gcrypt \</span></span>
+<span class="line"><span>    openssh-client \</span></span>
+<span class="line"><span>    pinentry-curses</span></span></code></pre>
+<p>Confira os bin&#225;rios:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>pass version</span></span>
+<span class="line"><span>gpg --version</span></span>
+<span class="line"><span>git --version</span></span>
+<span class="line"><span>command -v git-remote-gcrypt</span></span>
+<span class="line"><span>command -v pinentry-curses</span></span></code></pre>
+<p>No Gentoo o processo de instala&#231;&#227;o &#233; diferente, mas a arquitetura &#233; exatamente a mesma: instale os pacotes correspondentes usando o Portage.</p>
+<h3 id="3-creating-or-selecting-a-gpg-key">3. Criando ou selecionando uma chave GPG</h3>
+<p>Se voc&#234; j&#225; tem uma chave GPG, n&#227;o gere outra s&#243; pra este tutorial. Liste suas chaves existentes:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>gpg --list-secret-keys \</span></span>
+<span class="line"><span>    --keyid-format LONG \</span></span>
+<span class="line"><span>    --fingerprint</span></span></code></pre>
+<p>Uma listagem de chave normalmente cont&#233;m uma chave prim&#225;ria, sua fingerprint, um user ID, e uma subchave capaz de criptografar.</p>
+<p>Se voc&#234; n&#227;o tem uma chave, gere uma:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>gpg --full-generate-key</span></span></code></pre>
+<p>Escolha um algoritmo suportado adequado, especifique sua identidade e proteja a chave privada com uma passphrase forte.</p>
+<p>A fingerprint prim&#225;ria identifica a chave que ser&#225; usada para o password store e o remoto criptografado.</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>gpg --list-secret-keys \</span></span>
+<span class="line"><span>    --with-subkey-fingerprint</span></span></code></pre>
+<p>Nos comandos seguintes, substitua <code>SEU_FINGERPRINT_GPG</code> pela sua fingerprint real.</p>
+<h3 id="4-initializing-pass">4. Inicializando o pass</h3>
+<p>Um novo password store pode ser inicializado com:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>fingerprint_gpg="SEU_FINGERPRINT_GPG"</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>pass init "$fingerprint_gpg"</span></span></code></pre>
+<p>O diret&#243;rio padr&#227;o &#233;:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>~/.password-store/</span></span></code></pre>
+<p>O arquivo <code>.gpg-id</code> registra qual destinat&#225;rio GPG est&#225; autorizado a criptografar as senhas.</p>
+<p>Agora crie uma entrada de teste:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>pass generate laboratorio/conta-teste 20</span></span></code></pre>
+<p>Leia ela:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>pass show laboratorio/conta-teste</span></span></code></pre>
+<p>Ou copie para a &#225;rea de transfer&#234;ncia, se houver suporte a clipboard dispon&#237;vel:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>pass -c laboratorio/conta-teste</span></span></code></pre>
+<p>O password store agora cont&#233;m um arquivo criptografado com GPG. Nenhuma senha em texto puro precisa ser commitada no Git.</p>
+<h3 id="5-preparing-git">5. Preparando o Git</h3>
+<p>Configure a identidade do Git, se ainda n&#227;o fez isso:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>git config --global user.name "Seu Nome"</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>git config --global user.email \</span></span>
+<span class="line"><span>    "seu-email@example.com"</span></span></code></pre>
+<p>Inicialize a integra&#231;&#227;o com Git dentro do password store:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>pass git init</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>cd ~/.password-store</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>git branch -M main</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>git status -sb</span></span></code></pre>
+<p>O comando <code>pass git</code> opera sobre o reposit&#243;rio associado ao password store.</p>
+<p>Com a integra&#231;&#227;o Git ativada, comandos como <code>pass generate</code>, <code>pass insert</code> e <code>pass rm</code> podem registrar as mudan&#231;as automaticamente.</p>
+<p>Se voc&#234; j&#225; tem um reposit&#243;rio Git com um hist&#243;rico estabelecido, n&#227;o o reinicialize cegamente nem sobrescreva o remoto dele.</p>
+<h3 id="6-configuring-github-ssh-authentication">6. Configurando a autentica&#231;&#227;o SSH do GitHub</h3>
+<p>Confira se voc&#234; j&#225; tem uma chave SSH funcionando:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>ls -la ~/.ssh</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>ssh -T git@github.com</span></span></code></pre>
+<p>Se nenhuma chave adequada existir, gere uma chave Ed25519 dedicada:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>ssh-keygen -t ed25519 \</span></span>
+<span class="line"><span>    -f ~/.ssh/id_ed25519_pass_backup \</span></span>
+<span class="line"><span>    -C "pass-backup"</span></span></code></pre>
+<p>Adicione a chave p&#250;blica na sua conta do GitHub em <strong>Settings / SSH and GPG keys</strong>.</p>
+<p>Envie s&#243; a chave p&#250;blica:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>cat ~/.ssh/id_ed25519_pass_backup.pub</span></span></code></pre>
+<p>Nunca envie a chave privada.</p>
+<p>Se voc&#234; criou a chave dedicada, configure o SSH pra us&#225;-la:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>nano ~/.ssh/config</span></span></code></pre>
+<p>Adicione uma entrada de host pro GitHub:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>Host github.com</span></span>
+<span class="line"><span>    HostName github.com</span></span>
+<span class="line"><span>    User git</span></span>
+<span class="line"><span>    IdentityFile ~/.ssh/id_ed25519_pass_backup</span></span>
+<span class="line"><span>    IdentitiesOnly yes</span></span></code></pre>
+<p>Preserve qualquer configura&#231;&#227;o SSH existente e ajuste a entrada de host se voc&#234; j&#225; usa m&#250;ltiplas identidades do GitHub.</p>
+<p>Ent&#227;o:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>chmod 600 ~/.ssh/config</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>ssh -T git@github.com</span></span></code></pre>
+<p>Na primeira conex&#227;o, confira a fingerprint da chave do host do GitHub contra a documenta&#231;&#227;o oficial do GitHub antes de aceitar.</p>
+<h3 id="7-creating-an-empty-github-repository">7. Criando um reposit&#243;rio vazio no GitHub</h3>
+<p>Crie um novo reposit&#243;rio privado com um nome tipo:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>password-store-backup</span></span></code></pre>
+<p>N&#227;o inicialize com README, licen&#231;a ou .gitignore. Um reposit&#243;rio vazio simplifica o primeiro push criptografado.</p>
+<p>Um reposit&#243;rio privado &#233; &#250;til como uma camada extra de controle de acesso, mas as configura&#231;&#245;es de privacidade n&#227;o s&#227;o o mecanismo de criptografia usado nesta configura&#231;&#227;o.</p>
+<h3 id="8-configuring-git-remote-gcrypt">8. Configurando o git-remote-gcrypt</h3>
+<p>Essa &#233; a parte que diferencia essa configura&#231;&#227;o de simplesmente enviar arquivos <code>.gpg</code> pro GitHub.</p>
+<p>Dentro do password store:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>cd ~/.password-store</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>usuario_github="SEU_USUARIO_GITHUB"</span></span>
+<span class="line"><span>repositorio_github="password-store-backup"</span></span>
+<span class="line"><span>fingerprint_gpg="SEU_FINGERPRINT_GPG"</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>git remote add origin \</span></span>
+<span class="line"><span>    "gcrypt::git@github.com:${usuario_github}/${repositorio_github}.git"</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>git config remote.origin.gcrypt-participants \</span></span>
+<span class="line"><span>    "$fingerprint_gpg"</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>git config remote.origin.gcrypt-publish-participants \</span></span>
+<span class="line"><span>    false</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>git config gcrypt.require-explicit-force-push \</span></span>
+<span class="line"><span>    true</span></span></code></pre>
+<p>O prefixo <code>gcrypt::</code> diz ao Git pra usar o transport helper do <code>git-remote-gcrypt</code>.</p>
+<p>A configura&#231;&#227;o de participants identifica quais chaves GPG t&#234;m permiss&#227;o pra ler e autenticar o reposit&#243;rio criptografado.</p>
+<p>Publicar as identidades dos participants est&#225; desabilitado aqui pra evitar expor desnecessariamente os identificadores de chave dos destinat&#225;rios.</p>
+<p>A &#250;ltima configura&#231;&#227;o exige um force push expl&#237;cito. H&#225; um motivo pra isso, explicado mais abaixo.</p>
+<h3 id="9-first-encrypted-push">9. Primeiro push criptografado</h3>
+<p>Para um reposit&#243;rio GitHub rec&#233;m-criado e vazio:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>cd ~/.password-store</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>git status -sb</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>git log -3 --oneline</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>git push --force -u origin main</span></span></code></pre>
+<p><strong>Importante:</strong> esse primeiro push assume que o reposit&#243;rio remoto est&#225; vazio e pertence exclusivamente a este password store. N&#227;o reutilize esse comando &#224;s cegas contra um reposit&#243;rio j&#225; existente.</p>
+<p>Durante o upload, o git-remote-gcrypt criptografa os objetos do reposit&#243;rio e cria um manifesto remoto assinado e criptografado.</p>
+<p>Uma execu&#231;&#227;o bem-sucedida deve incluir mensagens parecidas com:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>gcrypt: Encrypting to: ...</span></span>
+<span class="line"><span>gcrypt: Requesting manifest signature</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>To github.com:SEU_USUARIO_GITHUB/password-store-backup.git</span></span>
+<span class="line"><span> * [new branch] main -&gt; main</span></span></code></pre>
+<p>Nesse ponto, o GitHub armazena a representa&#231;&#227;o criptografada do reposit&#243;rio Git, em vez de um hist&#243;rico Git leg&#237;vel normal.</p>
+<h3 id="10-synchronizing-new-passwords">10. Sincronizando novas senhas</h3>
+<p>Gere outra senha de teste:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>pass generate -c laboratorio/segunda-conta 24</span></span></code></pre>
+<p>Com a integra&#231;&#227;o Git ativada, o <code>pass</code> registra o arquivo criptografado no reposit&#243;rio local.</p>
+<p>Mas um commit local bem-sucedido n&#227;o prova que o backup no GitHub foi atualizado.</p>
+<p>Sempre distinga esses estados:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>Criptografia GPG     -&gt; Senha local protegida</span></span>
+<span class="line"><span>Commit Git           -&gt; Hist&#243;rico local atualizado</span></span>
+<span class="line"><span>Push gcrypt          -&gt; Backup remoto atualizado</span></span>
+<span class="line"><span>Fetch gcrypt         -&gt; Hist&#243;rico remoto verificado</span></span></code></pre>
+<p>Para sincroniza&#231;&#245;es seguintes, primeiro busque o remoto:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>cd ~/.password-store</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>git fetch origin main</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>git status -sb</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>git log --oneline origin/main..main</span></span></code></pre>
+<p>Confira se o branch remoto &#233; um ancestral do branch local:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>git merge-base --is-ancestor origin/main main \</span></span>
+<span class="line"><span>    &amp;&amp; echo "Historico compativel" \</span></span>
+<span class="line"><span>    || echo "Historico divergente"</span></span></code></pre>
+<p>Se o hist&#243;rico for compat&#237;vel, o remoto n&#227;o mudou de forma concorrente, e voc&#234; tem certeza de que nenhum outro cliente est&#225; escrevendo no mesmo reposit&#243;rio, o push expl&#237;cito &#233;:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>git push --force origin main</span></span></code></pre>
+<p>Por fim, busque de novo e confira:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>git fetch origin main</span></span>
+<span class="line"><span>git status -sb</span></span></code></pre>
+<p>Quando os dois branches estiverem sincronizados:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>## main...origin/main</span></span></code></pre>
+<p>Sobre force push:</p>
+<p>O git-remote-gcrypt tem uma limita&#231;&#227;o conhecida: a implementa&#231;&#227;o do push efetivamente se comporta como uma atualiza&#231;&#227;o for&#231;ada. Exigir <code>--force</code> deixa esse comportamento expl&#237;cito, mas n&#227;o torna escritas concorrentes seguras. Um fetch seguido de uma checagem de ancestralidade ainda tem uma janela de corrida. Por isso, evite pushes simult&#226;neos de v&#225;rias m&#225;quinas e reconcilie hist&#243;ricos divergentes antes de publicar.</p>
+<h3 id="12-configuring-pinentry-curses">11. Configurando o pinentry-curses</h3>
+<p>Para autentica&#231;&#227;o GPG baseada em terminal, configure o <code>pinentry-curses</code>:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>mkdir -p ~/.gnupg</span></span>
+<span class="line"><span>chmod 700 ~/.gnupg</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>nano ~/.gnupg/gpg-agent.conf</span></span></code></pre>
+<p>Adicione ou atualize a configura&#231;&#227;o de pinentry, evitando diretivas <code>pinentry-program</code> duplicadas:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>pinentry-program /usr/bin/pinentry-curses</span></span>
+<span class="line"><span>default-cache-ttl 28800</span></span>
+<span class="line"><span>max-cache-ttl 86400</span></span></code></pre>
+<p>Reinicie o agente:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>chmod 600 ~/.gnupg/gpg-agent.conf</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>gpgconf --kill gpg-agent</span></span>
+<span class="line"><span>gpgconf --launch gpg-agent</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>export GPG_TTY="$(tty)"</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>gpg-connect-agent updatestartuptty /bye</span></span></code></pre>
+<p>Esses valores de cache determinam por quanto tempo o agente pode reter material de autentica&#231;&#227;o. Valores menores reduzem a exposi&#231;&#227;o em m&#225;quinas compartilhadas ou sem vigil&#226;ncia.</p>
+<h3 id="13-do-not-blindly-trust-automatic-hooks">12. N&#227;o confie cegamente em hooks autom&#225;ticos</h3>
+<p>Inicialmente experimentei com um hook post-commit do Git pra sincronizar cada mudan&#231;a de senha automaticamente.</p>
+<p>O problema &#233; que um hook post-commit que falha n&#227;o reverte o commit que j&#225; aconteceu.</p>
+<p>Isso significa que o terminal pode mostrar uma gera&#231;&#227;o de senha e um commit local bem-sucedidos mesmo que a sincroniza&#231;&#227;o remota tenha falhado.</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>[main abc1234] Add generated password</span></span>
+<span class="line"><span>gcrypt: Failed to decrypt manifest!</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>Commit local: sim</span></span>
+<span class="line"><span>Sincroniza&#231;&#227;o remota: n&#227;o</span></span></code></pre>
+<p>Para um backup de senhas, assumir silenciosamente que o remoto est&#225; sincronizado &#233; pior do que exigir um comando a mais.</p>
+<p>Minha prefer&#234;ncia &#233; manter o commit Git autom&#225;tico, mas transformar a sincroniza&#231;&#227;o remota numa opera&#231;&#227;o separada e explicitamente verificada. Se um hook for usado, ele precisa reportar falhas claramente, manter commits pendentes e evitar force pushes sem supervis&#227;o.</p>
+<h3 id="14-restoring-the-password-store-on-another-machine">13. Restaurando o password store em outra m&#225;quina</h3>
+<p>O requisito mais importante n&#227;o &#233; a conta do GitHub. &#201; o acesso &#224; chave privada GPG correta.</p>
+<p>Na nova m&#225;quina Linux, instale as mesmas ferramentas:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>sudo apt install -y \</span></span>
+<span class="line"><span>    pass \</span></span>
+<span class="line"><span>    gnupg \</span></span>
+<span class="line"><span>    git \</span></span>
+<span class="line"><span>    git-remote-gcrypt \</span></span>
+<span class="line"><span>    openssh-client</span></span></code></pre>
+<p>Restaure sua chave privada GPG a partir de um backup seguro e configure a autentica&#231;&#227;o SSH do GitHub.</p>
+<p>Ent&#227;o clone o reposit&#243;rio criptografado:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>usuario_github="SEU_USUARIO_GITHUB"</span></span>
+<span class="line"><span>repositorio_github="password-store-backup"</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>git clone \</span></span>
+<span class="line"><span>    "gcrypt::git@github.com:${usuario_github}/${repositorio_github}.git" \</span></span>
+<span class="line"><span>    "$HOME/.password-store"</span></span></code></pre>
+<p>A opera&#231;&#227;o de clone exige acesso &#224; chave privada GPG correspondente pra descriptografar o remoto.</p>
+<p>O arquivo <code>.gpg-id</code> restaurado j&#225; deve identificar os destinat&#225;rios GPG pretendidos. N&#227;o reinicialize o store desnecessariamente, porque mudar os destinat&#225;rios pode disparar uma recriptografia de todas as entradas.</p>
+<p>Valide:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>pass ls</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>git -C ~/.password-store status -sb</span></span></code></pre>
+<p>Nesse ponto as entradas criptografadas devem estar dispon&#237;veis, desde que a chave privada correta tenha sido importada.</p>
+<h3 id="15-backing-up-the-private-key">14. Fazendo backup da chave privada</h3>
+<p>O reposit&#243;rio do GitHub n&#227;o substitui um backup da chave GPG. Perder a chave privada pode tornar o reposit&#243;rio criptografado permanentemente ileg&#237;vel.</p>
+<p>Guarde um backup protegido fora do GitHub e fora do reposit&#243;rio do password store, de prefer&#234;ncia numa m&#237;dia offline criptografada.</p>
+<p>Por exemplo, exporte a chave pra um diret&#243;rio num armazenamento remov&#237;vel criptografado:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>fingerprint_gpg="SEU_FINGERPRINT_GPG"</span></span>
+<span class="line"><span>diretorio_backup="/CAMINHO/DO/ARMAZENAMENTO-SEGURO"</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>umask 077</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>gpg --export-secret-keys \</span></span>
+<span class="line"><span>    --output "$diretorio_backup/chave-privada.gpg" \</span></span>
+<span class="line"><span>    "$fingerprint_gpg"</span></span></code></pre>
+<p>S&#243; rode isso depois de substituir o caminho do backup por um destino seguro de verdade. Proteja o arquivo exportado, mantenha uma c&#243;pia de recupera&#231;&#227;o independente e teste a restaura&#231;&#227;o num ambiente controlado.</p>
+<p>Nunca commite chaves secretas exportadas no Git.</p>
+<h3 id="16-security-considerations">15. Considera&#231;&#245;es de seguran&#231;a</h3>
+<p>Essa configura&#231;&#227;o protege a confidencialidade das entradas de senha e do conte&#250;do do reposit&#243;rio armazenado remotamente, mas n&#227;o resolve todas as amea&#231;as.</p>
+<ul>
+<li>Comprometer a m&#225;quina local desbloqueada pode expor as senhas.</li>
+<li>Uma chave privada GPG roubada mais a sua passphrase pode expor o backup.</li>
+<li>O conte&#250;do da &#225;rea de transfer&#234;ncia pode ficar acess&#237;vel a outros processos locais.</li>
+<li>A autentica&#231;&#227;o SSH e as permiss&#245;es do GitHub ainda importam.</li>
+<li>Force pushes podem sobrescrever atualiza&#231;&#245;es concorrentes.</li>
+<li>Exclus&#227;o remota ou perda de conta ainda exige backups independentes.</li>
+<li>O cache do agente GPG &#233; uma troca entre conveni&#234;ncia e seguran&#231;a.</li>
+</ul>
+<p>Sincroniza&#231;&#227;o criptografada n&#227;o &#233; a mesma coisa que seguran&#231;a completa de endpoint, e um reposit&#243;rio GitHub criptografado n&#227;o &#233; uma estrat&#233;gia completa de recupera&#231;&#227;o de desastres.</p>
+<h3 id="17-final-verification">16. Verifica&#231;&#227;o final</h3>
+<p>Alguns comandos bastam pra verificar os componentes mais importantes:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>echo "=== GPG ==="</span></span>
+<span class="line"><span>gpg --list-secret-keys</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>echo "=== SSH ==="</span></span>
+<span class="line"><span>ssh -T git@github.com</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>echo "=== PASSWORD STORE ==="</span></span>
+<span class="line"><span>pass ls</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>echo "=== GIT STATUS ==="</span></span>
+<span class="line"><span>git -C ~/.password-store status -sb</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>echo "=== REMOTE ==="</span></span>
+<span class="line"><span>git -C ~/.password-store \</span></span>
+<span class="line"><span>    ls-remote origin refs/heads/main</span></span></code></pre>
+<p>Um branch remoto v&#225;lido e um status Git limpo e sincronizado indicam que o remoto criptografado est&#225; leg&#237;vel e que o branch local est&#225; alinhado com sua refer&#234;ncia de rastreamento remoto.</p>
+<p>Se a descriptografia remota falhar, investigue esse erro antes de gerar mais commits ou tentar um force push.</p>
+<h3 id="conclusion">Conclus&#227;o</h3>
+<p>O resultado final &#233; um gerenciador de senhas baseado em terminal com entradas locais criptografadas, versionamento Git, autentica&#231;&#227;o SSH e uma camada extra de criptografia pro reposit&#243;rio remoto.</p>
+<p>O que eu gosto nessa configura&#231;&#227;o &#233; que o GitHub n&#227;o precisa ser confi&#225;vel com o conte&#250;do em texto puro do reposit&#243;rio. As chaves continuam sob meu controle, e o reposit&#243;rio pode ser restaurado em outra m&#225;quina sem depender de um backend propriet&#225;rio de gerenciador de senhas.</p>
+<p>O que ainda importa &#233; disciplina operacional: verificar a sincroniza&#231;&#227;o, manter backups das chaves privadas, e evitar fingir que um hook autom&#225;tico do Git garante um upload remoto bem-sucedido.</p>
+<p>A li&#231;&#227;o &#250;til n&#227;o foi s&#243; fazer o <code>pass</code> funcionar com o GitHub. Foi separar os diferentes dom&#237;nios de falha: criptografia GPG, hist&#243;rico Git local, transporte SSH e sincroniza&#231;&#227;o remota criptografada.</p>
+<hr>
+<p><strong>Refer&#234;ncias:</strong><br>
+<a href="https://www.passwordstore.org/">passwordstore.org</a><br>
+<a href="https://gnupg.org/">GnuPG</a><br>
+<a href="https://git-scm.com/docs">Git Documentation</a><br>
+<a href="https://github.com/spwhitton/git-remote-gcrypt">git-remote-gcrypt</a><br>
+<a href="https://docs.github.com/en/authentication/connecting-to-github-with-ssh">GitHub SSH Authentication</a></p>
+<aside aria-labelledby="11-the-wsl--gpg-agent-problem" style="margin-top: 2rem; padding: 1rem; border-left: 3px solid #a8cdff; background: #1b2534;">
+<h3 id="11-the-wsl--gpg-agent-problem">Troubleshooting no WSL: o problema do gpg-agent</h3>
+<p>Um problema que encontrei foi uma falha intermitente ao descriptografar o manifesto remoto.</p>
+<p>O erro era assim:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>gcrypt: Decrypting manifest</span></span>
+<span class="line"><span>gpg: public key decryption failed: No such file or directory</span></span>
+<span class="line"><span>gpg: decryption failed: No such file or directory</span></span>
+<span class="line"><span>gcrypt: Failed to decrypt manifest!</span></span></code></pre>
+<p>A parte interessante &#233; que a mesma chave GPG conseguia criptografar e descriptografar arquivos locais. As chaves secretas estavam presentes, e o agente GPG estava rodando.</p>
+<p>Ent&#227;o a primeira coisa a checar n&#227;o &#233; se a chave existe, mas se ela realmente funciona:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>gpg --list-secret-keys \</span></span>
+<span class="line"><span>    --with-keygrip</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>export GPG_TTY="$(tty)"</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>gpg-connect-agent updatestartuptty /bye</span></span></code></pre>
+<p>Um teste simples de ida e volta:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>fingerprint_gpg="SEU_FINGERPRINT_GPG"</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>printf 'teste de criptografia\n' |</span></span>
+<span class="line"><span>    gpg --encrypt \</span></span>
+<span class="line"><span>        --trust-model always \</span></span>
+<span class="line"><span>        --recipient "$fingerprint_gpg" |</span></span>
+<span class="line"><span>    gpg --decrypt</span></span></code></pre>
+<p>Se o texto puro voltar, a criptografia e descriptografia locais est&#227;o funcionando.</p>
+<p>No meu ambiente WSL, o diret&#243;rio de runtime reportado pelo shell era diferente do diret&#243;rio que continha o socket real do agente GPG:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>XDG_RUNTIME_DIR=/mnt/wslg/runtime-dir</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>Socket do agente GPG:</span></span>
+<span class="line"><span>/run/user/1000/gnupg/S.gpg-agent</span></span></code></pre>
+<p>Rodar a opera&#231;&#227;o remota com o runtime do usu&#225;rio Linux fez o manifesto descriptografar com sucesso:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>cd ~/.password-store</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>XDG_RUNTIME_DIR="/run/user/$(id -u)" \</span></span>
+<span class="line"><span>    git ls-remote origin refs/heads/main</span></span></code></pre>
+<p>Esse foi um workaround de diagn&#243;stico que funcionou nesse ambiente, n&#227;o um fix universal pra todo erro de GPG.</p>
+<p>Eu n&#227;o sobrescreveria globalmente o <code>XDG_RUNTIME_DIR</code> no <code>~/.bashrc</code> s&#243; pra acomodar o gcrypt. O WSLg tamb&#233;m usa seu diret&#243;rio de runtime pra integra&#231;&#227;o gr&#225;fica.</p>
+<p>Se esse workaround espec&#237;fico for necess&#225;rio, aplique ele s&#243; nos comandos Git que envolvem o gcrypt.</p>
+</aside></article></main><footer>Acervo t&#233;cnico. Datas originais preservadas.</footer></body></html>

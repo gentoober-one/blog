@@ -1,0 +1,19 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex,nofollow"><link rel="canonical" href="https://gentoober.blogspot.com/2022/09/gentoo-linux-wireless-short-guide.html"><title>[Gentoo Linux] Conex&#227;o Wi-Fi | Gentoober</title><style>*{box-sizing:border-box}html{color-scheme:light dark;color:#eef2f8;background:#10151d;font:18px/1.65 system-ui,sans-serif}body{margin:0}header,main,footer{max-width:840px;margin:auto;padding:1rem 1.2rem}header{border-bottom:1px solid #394151;font-weight:700}a{color:#a8cdff;overflow-wrap:anywhere}h1{overflow-wrap:anywhere;font-size:clamp(1.75rem,5vw,3rem);line-height:1.14}h2,h3{line-height:1.25}.date,footer,small{color:#afbac9}li{margin:.6rem 0}pre{background:#1b2534;border:1px solid #394151;border-radius:.5rem;padding:.8rem;font-size:.85rem;overflow:auto}code{font-family:ui-monospace,monospace}img{max-width:100%;height:auto}footer{border-top:1px solid #394151;font-size:.85rem}blockquote{border-left:3px solid #a8cdff;margin-left:0;padding-left:1rem}</style></head><body><header><a href="/blog/pt/">Gentoober / Acervo</a></header><main><article><p class="date"><time datetime="2022-09-04T17:59:00.016-07:00">2022-09-04</time> &#183; <a href="https://gentoober.blogspot.com/2022/09/gentoo-linux-wireless-short-guide.html">Original no Blogger</a> &#183; <a href="/blog/en/2022/09/gentoo-linux-wireless-short-guide.html">Read in English</a></p><h1>[Gentoo Linux] Conex&#227;o Wi-Fi</h1><p>Refer&#234;ncia r&#225;pida para subir o Wi-Fi no Gentoo sem NetworkManager no meio do caminho - &#250;til para m&#225;quinas headless, instala&#231;&#245;es m&#237;nimas, ou qualquer lugar onde voc&#234; s&#243; quer o <code>wpa_supplicant</code> falando direto com a interface.</p>
+<p>Execute:</p>
+<pre><code>rfkill list
+rfkill unblock N</code></pre>
+<pre><code>cd /etc/wpa_supplicant
+nano wpa_supplicant.conf</code></pre>
+<pre><code>wpa_passphrase ESSID senha &gt;&gt; /etc/wpa_supplicant/wpa_supplicant.conf</code></pre>
+<pre><code>rc-service wpa_supplicant start</code></pre>
+<p>Como isso funciona:</p>
+<ol>
+<li><code>rfkill list</code> &#8594; verifica interfaces bloqueadas <strong>antes</strong> de fazer qualquer outra coisa. <code>rfkill unblock N</code> (N = o n&#250;mero da interface que o rfkill reportou) remove um bloqueio por software, que &#233; o motivo de uma placa perfeitamente boa &#224;s vezes simplesmente n&#227;o associar.</li>
+<li>Crie o <code>wpa_supplicant.conf</code> com:
+<pre><code>ctrl_interface=/run/wpa_supplicant
+update_config=1</code></pre></li>
+<li><code>wpa_passphrase</code> adiciona duas linhas ao arquivo: uma linha <code>#psk=senha</code> comentada com sua senha em texto puro, e a linha <code>psk=</code> real com o hash calculado. Apague a linha comentada em texto puro e deixe o hash - &#233; essa que o wpa_supplicant realmente usa. Apagar a errada quebra a conex&#227;o, ent&#227;o confira bem antes de salvar.</li>
+<li><code>rc-service wpa_supplicant start</code> &#8594; sobe a conex&#227;o sob o OpenRC.</li>
+</ol>
+<p>Se n&#227;o associar depois disso, confira o <code>dmesg</code> por erros de driver ou firmware antes de mexer na configura&#231;&#227;o de novo - metade dos casos de &#8220;wpa_supplicant n&#227;o conecta&#8221; no Gentoo s&#227;o na verdade firmware faltando, n&#227;o um problema de configura&#231;&#227;o.</p>
+<p>Esse fluxo inteiro assume que voc&#234; est&#225; gerenciando a interface diretamente. Se preferir n&#227;o lidar com o <code>wpa_supplicant.conf</code> na m&#227;o, o NetworkManager ou o iwd cobrem o mesmo terreno com bem menos edi&#231;&#227;o manual - vale a pena num notebook que troca de rede com frequ&#234;ncia, menos num equipamento que conecta numa &#250;nica AP e fica por l&#225;.</p></article></main><footer>Acervo t&#233;cnico. Datas originais preservadas.</footer></body></html>

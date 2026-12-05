@@ -1,0 +1,24 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex,nofollow"><link rel="canonical" href="https://gentoober.blogspot.com/2023/08/criando-um-swap-file-criptografado.html"><title>Swap file criptografado | Gentoober</title><style>*{box-sizing:border-box}html{color-scheme:light dark;color:#eef2f8;background:#10151d;font:18px/1.65 system-ui,sans-serif}body{margin:0}header,main,footer{max-width:840px;margin:auto;padding:1rem 1.2rem}header{border-bottom:1px solid #394151;font-weight:700}a{color:#a8cdff;overflow-wrap:anywhere}h1{overflow-wrap:anywhere;font-size:clamp(1.75rem,5vw,3rem);line-height:1.14}h2,h3{line-height:1.25}.date,footer,small{color:#afbac9}li{margin:.6rem 0}pre{background:#1b2534;border:1px solid #394151;border-radius:.5rem;padding:.8rem;font-size:.85rem;overflow:auto}code{font-family:ui-monospace,monospace}img{max-width:100%;height:auto}footer{border-top:1px solid #394151;font-size:.85rem}blockquote{border-left:3px solid #a8cdff;margin-left:0;padding-left:1rem}</style></head><body><header><a href="/blog/pt/">Gentoober / Acervo</a></header><main><article><p class="date"><time datetime="2023-08-25T07:52:00.013-07:00">2023-08-25</time> &#183; <a href="https://gentoober.blogspot.com/2023/08/criando-um-swap-file-criptografado.html">Original no Blogger</a> &#183; <a href="/blog/en/2023/08/criando-um-swap-file-criptografado.html">Read in English</a></p><h1>Swap file criptografado</h1><p>Todo mundo troca de notebook em algum momento e esquece um detalhe: a criptografia de disco n&#227;o cobre o swap. Voc&#234; criptografa a parti&#231;&#227;o raiz inteira, dorme tranquilo, e esquece que o kernel despeja p&#225;ginas de mem&#243;ria num arquivo sem criptografia assim que a RAM aperta. Se algu&#233;m pegar seu disco depois de uma hiberna&#231;&#227;o, ou at&#233; depois de uma sess&#227;o pesada que for&#231;ou o swap, esses dados est&#227;o ali, em texto puro.</p>
+<p>Foi assim que fechei essa brecha na minha pr&#243;pria configura&#231;&#227;o [Gentoo].</p>
+<p>Execute:</p>
+<pre><code>dd bs=4M count=2560 if=/dev/zero of=arquivo_swap conv=fsync oflag=direct status=progress &amp;&amp; \
+    chattr +C arquivo_swap &amp;&amp; \
+    lsattr arquivo_swap &amp;&amp; \
+    chmod 0600 arquivo_swap &amp;&amp; \
+    ls -l arquivo_swap &amp;&amp; \
+    cryptsetup luksFormat arquivo_swap</code></pre>
+<pre><code>cryptsetup luksOpen arquivo_swap swap_crypt &amp;&amp; \
+    mkswap /dev/mapper/swap_crypt &amp;&amp; \
+    swapon /dev/mapper/swap_crypt</code></pre>
+<p>Como esse comando funciona:</p>
+<p>Em sistemas com requisitos fortes de privacidade, rodar swap em disco sem criptografia &#233; um risco real (dados da RAM expostos na hiberna&#231;&#227;o ou em extra&#231;&#227;o f&#237;sica).</p>
+<ol>
+<li><code>dd bs=4M count=2560 ...</code> &#8594; cria um arquivo de 10GB (tamanho do bloco &#215; contagem = tamanho total; ajuste o count para o tamanho que precisar).</li>
+<li><code>chattr +C arquivo_swap</code> &#8594; desabilita o Copy-on-Write. Isso s&#243; tem efeito no Btrfs - no ext4 o comando roda e n&#227;o faz nada silenciosamente, ent&#227;o confira o seu sistema de arquivos antes de confiar cegamente na flag.</li>
+<li><code>chmod 0600</code> &#8594; permiss&#245;es restritas (<code>rw</code> s&#243; para o dono).</li>
+<li><code>cryptsetup luksFormat</code> &#8594; cria um container LUKS criptografado.</li>
+<li><code>cryptsetup luksOpen + mkswap + swapon</code> &#8594; abre o container, formata como swap e ativa.</li>
+</ol>
+<p><strong>Vantagens:</strong> protege os dados em mem&#243;ria contra ataques de cold boot e per&#237;cia forense de disco - quem retirar o drive encontra apenas texto cifrado, n&#227;o p&#225;ginas de mem&#243;ria em claro.</p>
+<p><strong>Riscos:</strong> sobrecarga de desempenho por causa da criptografia (mais percept&#237;vel em HDs do que em SSDs) e complexidade extra na inicializa&#231;&#227;o.</p>
+<p><strong>Para tornar persistente:</strong> configure em <code>/etc/crypttab</code> e <code>/etc/fstab</code> (Gentoo/OpenRC) ou crie uma unit do systemd. De qualquer forma, o container LUKS precisa estar aberto antes do <code>swapon</code> rodar - essa ordem &#233; o que realmente quebra se voc&#234; errar.</p></article></main><footer>Acervo t&#233;cnico. Datas originais preservadas.</footer></body></html>
