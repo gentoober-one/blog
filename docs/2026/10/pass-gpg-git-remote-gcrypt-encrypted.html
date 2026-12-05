@@ -2,6 +2,7 @@
 </style></head><body><header><a href="/blog/">Gentoober / Acervo</a></header><main><article><p class="date"><time datetime="2026-10-31T19:11:16.522-07:00">2026-10-31</time> · <a href="https://gentoober.blogspot.com/2026/10/pass-gpg-git-remote-gcrypt-encrypted.html">Original no Blogger</a></p><h1>pass + GPG + git-remote-gcrypt: Encrypted Password Store Sync with GitHub</h1><p>The idea was simple: keep my passwords in the terminal with <code>pass</code>, version the encrypted files with Git, and maintain an encrypted backup on GitHub. The interesting part is that storing <code>.gpg</code> files in a Git repository is not quite the same as encrypting the entire repository.</p>
 <p>I wanted both: individual passwords encrypted locally with GPG, and a remote Git repository encrypted again before anything is uploaded. The final setup uses <strong>pass + GnuPG + Git + git-remote-gcrypt + SSH</strong>.</p>
 <p>This write-up covers the installation from scratch, synchronization, restoration on another machine, and the GPG/WSL problems I encountered along the way.</p>
+<p><strong>Prerequisite:</strong> The setup below assumes you have a GPG key configured. If you still need one, section 3 shows how to create it before you initialize <code>pass</code>.</p>
 <p><strong>Environment:</strong> GNU/Linux (Ubuntu/WSL2)<br>
 <strong>Password manager:</strong> pass<br>
 <strong>Local encryption:</strong> GnuPG<br>
@@ -71,28 +72,28 @@
 <p>The primary fingerprint identifies the key that will be used for the password store and the encrypted remote.</p>
 <pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>gpg --list-secret-keys \</span></span>
 <span class="line"><span>    --with-subkey-fingerprint</span></span></code></pre>
-<p>For the remaining commands, replace <code>SEU_FINGERPRINT_GPG</code> with your real fingerprint.</p>
+<p>For the remaining commands, replace <code>YOUR_GPG_FINGERPRINT</code> with your real fingerprint.</p>
 <h3 id="4-initializing-pass">4. Initializing pass</h3>
 <p>A new password store can be initialized with:</p>
-<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>fingerprint_gpg="SEU_FINGERPRINT_GPG"</span></span>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>gpg_fingerprint="YOUR_GPG_FINGERPRINT"</span></span>
 <span class="line"><span></span></span>
-<span class="line"><span>pass init "$fingerprint_gpg"</span></span></code></pre>
+<span class="line"><span>pass init "$gpg_fingerprint"</span></span></code></pre>
 <p>The default directory is:</p>
 <pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>~/.password-store/</span></span></code></pre>
 <p>The <code>.gpg-id</code> file records which GPG recipient is authorized to encrypt passwords.</p>
 <p>Now create a test entry:</p>
-<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>pass generate laboratorio/conta-teste 20</span></span></code></pre>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>pass generate lab/test-account 20</span></span></code></pre>
 <p>Read it:</p>
-<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>pass show laboratorio/conta-teste</span></span></code></pre>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>pass show lab/test-account</span></span></code></pre>
 <p>Or copy it to the clipboard, if clipboard support is available:</p>
-<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>pass -c laboratorio/conta-teste</span></span></code></pre>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>pass -c lab/test-account</span></span></code></pre>
 <p>The password store now contains a GPG-encrypted file. No plaintext password needs to be committed to Git.</p>
 <h3 id="5-preparing-git">5. Preparing Git</h3>
 <p>Configure the Git identity, if you have not done so:</p>
-<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>git config --global user.name "Seu Nome"</span></span>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>git config --global user.name "Your Name"</span></span>
 <span class="line"><span></span></span>
 <span class="line"><span>git config --global user.email \</span></span>
-<span class="line"><span>    "seu-email@example.com"</span></span></code></pre>
+<span class="line"><span>    "your-email@example.com"</span></span></code></pre>
 <p>Initialize Git integration inside the password store:</p>
 <pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>pass git init</span></span>
 <span class="line"><span></span></span>
@@ -141,15 +142,15 @@
 <p>Inside the password store:</p>
 <pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>cd ~/.password-store</span></span>
 <span class="line"><span></span></span>
-<span class="line"><span>usuario_github="SEU_USUARIO_GITHUB"</span></span>
-<span class="line"><span>repositorio_github="password-store-backup"</span></span>
-<span class="line"><span>fingerprint_gpg="SEU_FINGERPRINT_GPG"</span></span>
+<span class="line"><span>github_username="YOUR_GITHUB_USERNAME"</span></span>
+<span class="line"><span>github_repository="password-store-backup"</span></span>
+<span class="line"><span>gpg_fingerprint="YOUR_GPG_FINGERPRINT"</span></span>
 <span class="line"><span></span></span>
 <span class="line"><span>git remote add origin \</span></span>
-<span class="line"><span>    "gcrypt::git@github.com:${usuario_github}/${repositorio_github}.git"</span></span>
+<span class="line"><span>    "gcrypt::git@github.com:${github_username}/${github_repository}.git"</span></span>
 <span class="line"><span></span></span>
 <span class="line"><span>git config remote.origin.gcrypt-participants \</span></span>
-<span class="line"><span>    "$fingerprint_gpg"</span></span>
+<span class="line"><span>    "$gpg_fingerprint"</span></span>
 <span class="line"><span></span></span>
 <span class="line"><span>git config remote.origin.gcrypt-publish-participants \</span></span>
 <span class="line"><span>    false</span></span>
@@ -175,12 +176,12 @@
 <pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>gcrypt: Encrypting to: ...</span></span>
 <span class="line"><span>gcrypt: Requesting manifest signature</span></span>
 <span class="line"><span></span></span>
-<span class="line"><span>To github.com:USER/password-store-backup.git</span></span>
+<span class="line"><span>To github.com:YOUR_GITHUB_USERNAME/password-store-backup.git</span></span>
 <span class="line"><span> * [new branch] main -&gt; main</span></span></code></pre>
 <p>At this point, GitHub stores the encrypted representation of the Git repository, rather than an ordinary readable Git history.</p>
 <h3 id="10-synchronizing-new-passwords">10. Synchronizing new passwords</h3>
 <p>Generate another test password:</p>
-<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>pass generate -c laboratorio/segunda-conta 24</span></span></code></pre>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>pass generate -c lab/second-account 24</span></span></code></pre>
 <p>With Git integration enabled, <code>pass</code> records the encrypted file in the local repository.</p>
 <p>But a successful local commit does not prove that the GitHub backup has been updated.</p>
 <p>Always distinguish these states:</p>
@@ -209,44 +210,7 @@
 <pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>## main...origin/main</span></span></code></pre>
 <p>About force push:</p>
 <p>git-remote-gcrypt has a known limitation: its push implementation effectively behaves like a forced update. Requiring <code>--force</code> makes that behavior explicit but does not make concurrent writes safe. A fetch followed by an ancestry check still has a race window. For this reason, avoid simultaneous pushes from multiple devices and reconcile divergent histories before publishing.</p>
-<h3 id="11-the-wsl--gpg-agent-problem">11. The WSL / gpg-agent problem</h3>
-<p>One problem I ran into was intermittent failure to decrypt the remote manifest.</p>
-<p>The error looked like this:</p>
-<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>gcrypt: Decrypting manifest</span></span>
-<span class="line"><span>gpg: public key decryption failed: No such file or directory</span></span>
-<span class="line"><span>gpg: decryption failed: No such file or directory</span></span>
-<span class="line"><span>gcrypt: Failed to decrypt manifest!</span></span></code></pre>
-<p>The interesting part was that the same GPG key could encrypt and decrypt local files. The secret keys were present, and the GPG agent was running.</p>
-<p>So the first thing to check is not whether the key exists, but whether the key actually works:</p>
-<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>gpg --list-secret-keys \</span></span>
-<span class="line"><span>    --with-keygrip</span></span>
-<span class="line"><span></span></span>
-<span class="line"><span>export GPG_TTY="$(tty)"</span></span>
-<span class="line"><span></span></span>
-<span class="line"><span>gpg-connect-agent updatestartuptty /bye</span></span></code></pre>
-<p>A simple round-trip test:</p>
-<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>fingerprint_gpg="SEU_FINGERPRINT_GPG"</span></span>
-<span class="line"><span></span></span>
-<span class="line"><span>printf 'teste de criptografia\n' |</span></span>
-<span class="line"><span>    gpg --encrypt \</span></span>
-<span class="line"><span>        --trust-model always \</span></span>
-<span class="line"><span>        --recipient "$fingerprint_gpg" |</span></span>
-<span class="line"><span>    gpg --decrypt</span></span></code></pre>
-<p>If the plaintext comes back, local encryption and decryption are working.</p>
-<p>In my WSL environment, the runtime directory reported by the shell differed from the directory containing the actual GPG agent socket:</p>
-<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>XDG_RUNTIME_DIR=/mnt/wslg/runtime-dir</span></span>
-<span class="line"><span></span></span>
-<span class="line"><span>GPG agent socket:</span></span>
-<span class="line"><span>/run/user/1000/gnupg/S.gpg-agent</span></span></code></pre>
-<p>Running the remote operation with the Linux user runtime made the manifest decrypt successfully:</p>
-<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>cd ~/.password-store</span></span>
-<span class="line"><span></span></span>
-<span class="line"><span>XDG_RUNTIME_DIR="/run/user/$(id -u)" \</span></span>
-<span class="line"><span>    git ls-remote origin refs/heads/main</span></span></code></pre>
-<p>That was a successful diagnostic workaround in this environment, not a universal fix for every GPG error.</p>
-<p>I would not globally overwrite <code>XDG_RUNTIME_DIR</code> in <code>~/.bashrc</code> just to accommodate gcrypt. WSLg also uses its runtime directory for graphical integration.</p>
-<p>If this specific workaround is necessary, apply it only to the Git commands involving gcrypt.</p>
-<h3 id="12-configuring-pinentry-curses">12. Configuring pinentry-curses</h3>
+<h3 id="12-configuring-pinentry-curses">11. Configuring pinentry-curses</h3>
 <p>For terminal-based GPG authentication, configure <code>pinentry-curses</code>:</p>
 <pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>mkdir -p ~/.gnupg</span></span>
 <span class="line"><span>chmod 700 ~/.gnupg</span></span>
@@ -266,7 +230,7 @@
 <span class="line"><span></span></span>
 <span class="line"><span>gpg-connect-agent updatestartuptty /bye</span></span></code></pre>
 <p>These cache values determine how long the agent may retain authentication material. Shorter values reduce exposure on shared or unattended machines.</p>
-<h3 id="13-do-not-blindly-trust-automatic-hooks">13. Do not blindly trust automatic hooks</h3>
+<h3 id="13-do-not-blindly-trust-automatic-hooks">12. Do not blindly trust automatic hooks</h3>
 <p>I initially experimented with a Git post-commit hook to synchronize every password change automatically.</p>
 <p>The problem is that a failed post-commit hook does not reverse the commit that already happened.</p>
 <p>That means the terminal can display a successful password generation and local commit even though the remote sync failed.</p>
@@ -277,7 +241,7 @@
 <span class="line"><span>Remote synchronization: no</span></span></code></pre>
 <p>For a password backup, silently assuming that the remote is synchronized is worse than requiring one extra command.</p>
 <p>My preference is to keep the Git commit automatic but make the remote synchronization a separate, explicitly verified operation. If a hook is used, it must clearly report failures, retain pending commits and avoid unattended force pushes.</p>
-<h3 id="14-restoring-the-password-store-on-another-machine">14. Restoring the password store on another machine</h3>
+<h3 id="14-restoring-the-password-store-on-another-machine">13. Restoring the password store on another machine</h3>
 <p>The most important requirement is not the GitHub account. It is access to the correct GPG private key.</p>
 <p>On the new Linux machine, install the same tools:</p>
 <pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>sudo apt install -y \</span></span>
@@ -288,11 +252,11 @@
 <span class="line"><span>    openssh-client</span></span></code></pre>
 <p>Restore your GPG private key from a secure backup and configure GitHub SSH authentication.</p>
 <p>Then clone the encrypted repository:</p>
-<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>usuario_github="SEU_USUARIO_GITHUB"</span></span>
-<span class="line"><span>repositorio_github="password-store-backup"</span></span>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>github_username="YOUR_GITHUB_USERNAME"</span></span>
+<span class="line"><span>github_repository="password-store-backup"</span></span>
 <span class="line"><span></span></span>
 <span class="line"><span>git clone \</span></span>
-<span class="line"><span>    "gcrypt::git@github.com:${usuario_github}/${repositorio_github}.git" \</span></span>
+<span class="line"><span>    "gcrypt::git@github.com:${github_username}/${github_repository}.git" \</span></span>
 <span class="line"><span>    "$HOME/.password-store"</span></span></code></pre>
 <p>The clone operation requires access to the corresponding GPG private key to decrypt the remote.</p>
 <p>The restored <code>.gpg-id</code> file should already identify the intended GPG recipients. Do not unnecessarily reinitialize the store, because changing recipients can trigger reencryption of its entries.</p>
@@ -301,21 +265,21 @@
 <span class="line"><span></span></span>
 <span class="line"><span>git -C ~/.password-store status -sb</span></span></code></pre>
 <p>At this point the encrypted entries should be available, provided the correct private key was imported.</p>
-<h3 id="15-backing-up-the-private-key">15. Backing up the private key</h3>
+<h3 id="15-backing-up-the-private-key">14. Backing up the private key</h3>
 <p>The GitHub repository is not a substitute for a GPG key backup. Losing the private key can make the encrypted repository permanently unreadable.</p>
 <p>Store a protected backup outside GitHub and outside the password-store repository, preferably on encrypted offline media.</p>
 <p>For example, export the key into a directory on removable encrypted storage:</p>
-<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>fingerprint_gpg="SEU_FINGERPRINT_GPG"</span></span>
-<span class="line"><span>diretorio_backup="/CAMINHO/DO/ARMAZENAMENTO-SEGURO"</span></span>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>gpg_fingerprint="YOUR_GPG_FINGERPRINT"</span></span>
+<span class="line"><span>backup_directory="/PATH/TO/SECURE-STORAGE"</span></span>
 <span class="line"><span></span></span>
 <span class="line"><span>umask 077</span></span>
 <span class="line"><span></span></span>
 <span class="line"><span>gpg --export-secret-keys \</span></span>
-<span class="line"><span>    --output "$diretorio_backup/chave-privada.gpg" \</span></span>
-<span class="line"><span>    "$fingerprint_gpg"</span></span></code></pre>
+<span class="line"><span>    --output "$backup_directory/private-key.gpg" \</span></span>
+<span class="line"><span>    "$gpg_fingerprint"</span></span></code></pre>
 <p>Only run this after replacing the backup path with an actual secure destination. Protect the exported file, keep an independent recovery copy and test restoration in a controlled environment.</p>
 <p>Never commit exported secret keys to Git.</p>
-<h3 id="16-security-considerations">16. Security considerations</h3>
+<h3 id="16-security-considerations">15. Security considerations</h3>
 <p>This setup protects the confidentiality of password entries and the repository contents stored remotely, but it does not solve every threat.</p>
 <ul>
 <li>Compromise of the unlocked local machine can expose passwords.</li>
@@ -327,7 +291,7 @@
 <li>GPG agent caching is a convenience/security trade-off.</li>
 </ul>
 <p>Encrypted synchronization is not the same thing as complete endpoint security, and an encrypted GitHub repository is not a complete disaster-recovery strategy.</p>
-<h3 id="17-final-verification">17. Final verification</h3>
+<h3 id="17-final-verification">16. Final verification</h3>
 <p>A few commands are enough to verify the most important components:</p>
 <pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>echo "=== GPG ==="</span></span>
 <span class="line"><span>gpg --list-secret-keys</span></span>
@@ -358,4 +322,43 @@
 <a href="https://git-scm.com/docs">Git Documentation</a><br>
 <a href="https://github.com/spwhitton/git-remote-gcrypt">git-remote-gcrypt</a><br>
 <a href="https://docs.github.com/en/authentication/connecting-to-github-with-ssh">GitHub SSH Authentication</a></p>
-</article></main><footer>Acervo técnico do Gentoober. Datas originais preservadas.</footer></body></html>
+<aside aria-labelledby="11-the-wsl--gpg-agent-problem" style="margin-top: 2rem; padding: 1rem; border-left: 3px solid #a8cdff; background: #1b2534;">
+<h3 id="11-the-wsl--gpg-agent-problem">WSL troubleshooting: The gpg-agent problem</h3>
+<p>One problem I ran into was intermittent failure to decrypt the remote manifest.</p>
+<p>The error looked like this:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>gcrypt: Decrypting manifest</span></span>
+<span class="line"><span>gpg: public key decryption failed: No such file or directory</span></span>
+<span class="line"><span>gpg: decryption failed: No such file or directory</span></span>
+<span class="line"><span>gcrypt: Failed to decrypt manifest!</span></span></code></pre>
+<p>The interesting part was that the same GPG key could encrypt and decrypt local files. The secret keys were present, and the GPG agent was running.</p>
+<p>So the first thing to check is not whether the key exists, but whether the key actually works:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>gpg --list-secret-keys \</span></span>
+<span class="line"><span>    --with-keygrip</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>export GPG_TTY="$(tty)"</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>gpg-connect-agent updatestartuptty /bye</span></span></code></pre>
+<p>A simple round-trip test:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>gpg_fingerprint="YOUR_GPG_FINGERPRINT"</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>printf 'encryption test\n' |</span></span>
+<span class="line"><span>    gpg --encrypt \</span></span>
+<span class="line"><span>        --trust-model always \</span></span>
+<span class="line"><span>        --recipient "$gpg_fingerprint" |</span></span>
+<span class="line"><span>    gpg --decrypt</span></span></code></pre>
+<p>If the plaintext comes back, local encryption and decryption are working.</p>
+<p>In my WSL environment, the runtime directory reported by the shell differed from the directory containing the actual GPG agent socket:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>XDG_RUNTIME_DIR=/mnt/wslg/runtime-dir</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>GPG agent socket:</span></span>
+<span class="line"><span>/run/user/1000/gnupg/S.gpg-agent</span></span></code></pre>
+<p>Running the remote operation with the Linux user runtime made the manifest decrypt successfully:</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>cd ~/.password-store</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>XDG_RUNTIME_DIR="/run/user/$(id -u)" \</span></span>
+<span class="line"><span>    git ls-remote origin refs/heads/main</span></span></code></pre>
+<p>That was a successful diagnostic workaround in this environment, not a universal fix for every GPG error.</p>
+<p>I would not globally overwrite <code>XDG_RUNTIME_DIR</code> in <code>~/.bashrc</code> just to accommodate gcrypt. WSLg also uses its runtime directory for graphical integration.</p>
+<p>If this specific workaround is necessary, apply it only to the Git commands involving gcrypt.</p>
+</aside>
+</article></main><footer>Acervo técnico. Datas originais preservadas.</footer></body></html>

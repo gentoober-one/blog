@@ -17,4 +17,4 @@ lsattr swapfile &amp;&amp; chmod 0600 swapfile &amp;&amp; ls -l swapfile &amp;&a
 <p><strong>Advantages:</strong> protects in-memory data against cold boot attacks and disk forensics — anyone pulling the drive lands on ciphertext instead of raw pages.</p>
 <p><strong>Risks:</strong> performance overhead from encryption (more noticeable on spinning disks than SSDs) and extra complexity at boot.</p>
 <p><strong>To make it persistent:</strong> configure it in <code>/etc/crypttab</code> and <code>/etc/fstab</code> (Gentoo/OpenRC) or set up a systemd unit. either way, the LUKS container has to be open before <code>swapon</code> runs — that ordering is the part that actually breaks if you get it wrong.</p>
-</article></main><footer>Acervo técnico do Gentoober. Datas originais preservadas.</footer></body></html>
+</article></main><footer>Acervo técnico. Datas originais preservadas.</footer></body></html>
