@@ -1,0 +1,55 @@
+<!DOCTYPE html><html lang="en-US"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex,nofollow"><link rel="canonical" href="https://gentoober-one.github.io/blog/en/2026/12/analise-estatica-bypass-android.html"><title>Two APKs, one risk: what static analysis revealed about BYPASS | Gentoober</title><style>*{box-sizing:border-box}html{color-scheme:light dark;color:#eef2f8;background:#10151d;font:18px/1.65 system-ui,sans-serif}body{margin:0}header,main,footer{max-width:840px;margin:auto;padding:1rem 1.2rem}header{border-bottom:1px solid #394151;font-weight:700}a{color:#a8cdff;overflow-wrap:anywhere}h1{overflow-wrap:anywhere;font-size:clamp(1.75rem,5vw,3rem);line-height:1.14}h2,h3{line-height:1.25}.date,footer,small{color:#afbac9}li{margin:.6rem 0}pre{background:#1b2534;border:1px solid #394151;border-radius:.5rem;padding:.8rem;font-size:.85rem;overflow:auto}code{font-family:ui-monospace,monospace}img{max-width:100%;height:auto}footer{border-top:1px solid #394151;font-size:.85rem}blockquote{border-left:3px solid #a8cdff;margin-left:0;padding-left:1rem}.table-scroll{overflow-x:auto;border:1px solid #394151;border-radius:.5rem}table{border-collapse:collapse;width:100%;font-size:.88rem}th,td{padding:.6rem;text-align:left;vertical-align:top;border-bottom:1px solid #394151}td code{overflow-wrap:anywhere;white-space:normal}</style></head><body><header><a href="/blog/en/">Gentoober / Archive</a></header><main><article><p class="date"><time datetime="2026-12-30">2026-12-30</time> &#183; Analysis performed on <time datetime="2026-12-08">2026-12-08</time> &#183; <a href="/blog/pt/2026/12/analise-estatica-bypass-android.html" hreflang="pt-BR">Ler em Português</a></p><h1>Two APKs, one risk: what static analysis revealed about BYPASS</h1>
+<p><strong>Summary:</strong> a suspicious APK submitted for analysis contained a second, compressed Android application. The embedded package declared an Accessibility Service capable of querying screen contents, performing gestures, and requesting screenshots. This combination is consistent with Accessibility abuse in scams: it targets what people see and do on their own phones. The file alone does not establish who operated the device or who authorized a transaction.</p>
+<h2>1. What was analyzed</h2>
+<p>I examined the file <code>BYPASS_43271150.apk</code> without installing or executing it, or contacting external infrastructure. I checked its hash, ZIP archive structure, both packages' binary Android manifests, and the Accessibility Service configuration. The analysis did not include the affected phone, bank records, or network traffic.</p>
+<div class="table-scroll" role="region" aria-label="Sample metadata" tabindex="0"><table><thead><tr><th scope="col">Evidence</th><th scope="col">Outer package</th><th scope="col">Embedded package</th></tr></thead><tbody><tr><th scope="row">Android package identifier</th><td><code>com.trekound.tallycounter</code></td><td><code>me.vision.tools</code></td></tr><tr><th scope="row">Declared version</th><td><code>5.3.1</code></td><td><code>5.2.0</code></td></tr><tr><th scope="row">Size</th><td>7,533,446 bytes</td><td>6,317,302 bytes</td></tr><tr><th scope="row">SHA-256</th><td><code>e94d2ea7121e98389b0f5534cc7099abecd7bb65ba4e7cc333d65647948ab6ca</code></td><td><code>9c9a2567eed0260cc7e415415c7b603c0830f265623b71b475c4d78c5803b641</code></td></tr></tbody></table></div>
+<p>The names and versions are declared by the files themselves, not proof of their origin. The hashes identify these specific samples; a variant may have a different hash and even different package identifiers.</p>
+<h2>2. First stage: the wrapper</h2>
+<p>The outer APK contains an approximately 5.2 MB file, <code>assets/trekound.dat</code>. Its header begins with the six bytes characteristic of the XZ format, <code>FD 37 7A 58 5A 00</code>. Bounded decompression, performed without execution, revealed another ZIP archive with APK structure and its own manifest.</p>
+<p>The outer manifest declares:</p>
+<pre><code class="language-xml">&lt;uses-permission android:name=&quot;android.permission.REQUEST_INSTALL_PACKAGES&quot; /&gt;</code></pre>
+<p>This permission is consistent with requesting installation of another package. <strong>It does not imply silent installation.</strong> What I observed was an outer APK with that permission and an embedded APK. The sequence presented to the victim, the installation timing, and system confirmations were not verified on the device.</p>
+<p>The outer package also contains native libraries for several architectures and proxy initialization components. That makes it important to look beyond the first manifest, but does not establish specific behavior for each library. The inner package contains a Portuguese-language screen presenting a purported update. Its presence does not prove that the victim saw it.</p>
+<h2>3. Second stage: why Accessibility matters</h2>
+<p>The embedded package, labeled <strong>BYPASS</strong>, registers an Accessibility Service. Its XML configuration sets the following attributes to true (excerpt normalized for readability):</p>
+<pre><code class="language-xml">&lt;accessibility-service
+    xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;
+    android:canRetrieveWindowContent=&quot;true&quot;
+    android:canPerformGestures=&quot;true&quot;
+    android:canTakeScreenshot=&quot;true&quot; /&gt;</code></pre>
+<p>Each attribute affects what the service can request from Android:</p>
+<ul><li><strong>Window content:</strong> access to exposed interface elements, such as labels and controls. This is not equivalent to reading another app's private files.</li><li><strong>Gestures:</strong> the ability to simulate taps and movements. The significance is that the gesture acts on the interface already open on the phone, without requiring a vulnerability in the app receiving it.</li><li><strong>Screenshots:</strong> a declared ability to request screen images, subject to the Android version, service state, and window protections. It does not imply successful capture of every screen.</li><li><strong>Key events:</strong> the configuration also declares the ability to request key-event filtering. This does not, by itself, prove password logging or capture of the on-screen keyboard.</li></ul>
+<p>In practice, if such a service is <strong>installed and enabled</strong>, an existing banking session may become a risk surface: in principle, parts of the interface can be observed and exposed controls activated. Even then, biometrics, separate confirmations, Android restrictions, and bank protections may block steps. The APK does not prove that these barriers were bypassed or that the code tapped a banking button.</p>
+<p>The embedded manifest also declares internet access, components that receive boot events, a service associated with screen projection, and a VPN described as domain filtering. These are <strong>declared capabilities</strong>, not evidence of actual persistence, screen transmission, or interception. VPN authorization is independent of Accessibility; running a local VPN also does not mean it can read encrypted banking connections.</p>
+<h2>4. Triage example without installing the sample</h2>
+<p>This snippet only uses Python's standard library. It calculates the hash of the outer archive, lists metadata for the resource of interest, and reads only its first six bytes. It does not extract or execute the embedded APK. Use a working copy in an isolated environment.</p>
+<pre><code class="language-python">from hashlib import sha256
+from pathlib import Path
+from zipfile import ZipFile
+import sys
+
+sample = Path(sys.argv[1])
+digest = sha256()
+with sample.open(&quot;rb&quot;) as stream:
+    for block in iter(lambda: stream.read(1024 * 1024), b&quot;&quot;):
+        digest.update(block)
+
+print(&quot;SHA-256:&quot;, digest.hexdigest())
+
+with ZipFile(sample) as apk:
+    members = apk.namelist()
+    print(&quot;Android manifest:&quot;, &quot;AndroidManifest.xml&quot; in members)
+    candidate = &quot;assets/trekound.dat&quot;
+    if candidate in members:
+        item = apk.getinfo(candidate)
+        print(&quot;Resource size:&quot;, item.file_size)
+        with apk.open(item) as stream:
+            header = stream.read(6)
+        print(&quot;Header:&quot;, header.hex(&quot; &quot;))
+        print(&quot;Matches XZ:&quot;, header == bytes.fromhex(&quot;FD 37 7A 58 5A 00&quot;))</code></pre>
+<p>The XZ signature is not a malware detector. The significance lies in the combination: one APK embedded in another, permission to request installations, and an embedded package declaring Accessibility capabilities for window content, gestures, and screenshots.</p>
+<h2>5. What remains to investigate</h2>
+<p>To link this sample to an actual transaction, I would try to establish a timeline: when the link was received, when the packages were installed, whether Accessibility or VPN was enabled, notification timestamps, and bank records. Similar timestamps can guide the investigation, but neither an app's presence nor timing alone identifies who made a payment. This analysis did not confirm a command-and-control server, credential extraction, access to a specific bank, or execution of a Pix payment (Brazil's instant payment system).</p>
+<p>If active compromise is suspected, disconnect the phone from the network and use <strong>another device</strong> to contact the bank through its official channel. If a fraudulent Pix payment occurred, dispute the transaction and request the MED (Special Return Mechanism) as soon as possible. Preserve messages, the original link, receipts, timestamps, and case references. If forensic examination is planned, avoid resetting the device until evidence preservation has been arranged.</p>
+<h3>References</h3>
+<ul><li><a href="https://developer.android.com/reference/android/accessibilityservice/AccessibilityService">Android Developers: AccessibilityService</a></li><li><a href="https://developer.android.com/reference/android/net/VpnService">Android Developers: VpnService</a></li><li><a href="https://www.bcb.gov.br/meubc/faqs/p/o-que-fazer-em-caso-de-golpe-fraude-ou-um-crime">Central Bank of Brazil: what to do in the event of a scam or fraud (Portuguese)</a></li></ul></article></main><footer>Technical archive. Originally published on GitHub.</footer></body></html>
