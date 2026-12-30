@@ -1,55 +1,66 @@
-<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex,nofollow"><link rel="canonical" href="https://gentoober-one.github.io/blog/pt/2026/12/analise-estatica-bypass-android.html"><title>Dois APKs, um risco: o que a análise estática revelou sobre o BYPASS | Gentoober</title><style>*{box-sizing:border-box}html{color-scheme:light dark;color:#eef2f8;background:#10151d;font:18px/1.65 system-ui,sans-serif}body{margin:0}header,main,footer{max-width:840px;margin:auto;padding:1rem 1.2rem}header{border-bottom:1px solid #394151;font-weight:700}a{color:#a8cdff;overflow-wrap:anywhere}h1{overflow-wrap:anywhere;font-size:clamp(1.75rem,5vw,3rem);line-height:1.14}h2,h3{line-height:1.25}.date,footer,small{color:#afbac9}li{margin:.6rem 0}pre{background:#1b2534;border:1px solid #394151;border-radius:.5rem;padding:.8rem;font-size:.85rem;overflow:auto}code{font-family:ui-monospace,monospace}img{max-width:100%;height:auto}footer{border-top:1px solid #394151;font-size:.85rem}blockquote{border-left:3px solid #a8cdff;margin-left:0;padding-left:1rem}.table-scroll{overflow-x:auto;border:1px solid #394151;border-radius:.5rem}table{border-collapse:collapse;width:100%;font-size:.88rem}th,td{padding:.6rem;text-align:left;vertical-align:top;border-bottom:1px solid #394151}td code{overflow-wrap:anywhere;white-space:normal}</style></head><body><header><a href="/blog/pt/">Gentoober / Acervo</a></header><main><article><p class="date"><time datetime="2026-12-30">2026-12-30</time> &#183; Análise realizada em <time datetime="2026-12-08">2026-12-08</time> &#183; <a href="/blog/en/2026/12/analise-estatica-bypass-android.html" hreflang="en-US">Read in English</a></p><h1>Dois APKs, um risco: o que a análise estática revelou sobre o BYPASS</h1>
-<p><strong>Resumo:</strong> um APK suspeito recebido para análise continha um segundo aplicativo Android compactado. O pacote interno declarava um serviço de Acessibilidade capaz de consultar o conteúdo da tela, realizar gestos e solicitar capturas. É uma combinação compatível com abuso de Acessibilidade em golpes: o alvo é o que a pessoa vê e faz no próprio celular. O arquivo, por si só, não prova quem operou o aparelho nem quem autorizou uma transação.</p>
-<h2>1. O que foi analisado</h2>
-<p>Analisei o arquivo <code>BYPASS_43271150.apk</code> sem instalar o aplicativo, executá-lo ou entrar em contato com infraestrutura externa. Conferi o hash, a estrutura dos arquivos ZIP, o AndroidManifest binário de cada pacote e a configuração do serviço de Acessibilidade. A análise não incluiu o celular afetado, os registros do banco nem tráfego de rede.</p>
-<div class="table-scroll" role="region" aria-label="Metadados das amostras" tabindex="0"><table><thead><tr><th scope="col">Evidência</th><th scope="col">Pacote externo</th><th scope="col">Pacote interno</th></tr></thead><tbody><tr><th scope="row">Identificador Android</th><td><code>com.trekound.tallycounter</code></td><td><code>me.vision.tools</code></td></tr><tr><th scope="row">Versão declarada</th><td><code>5.3.1</code></td><td><code>5.2.0</code></td></tr><tr><th scope="row">Tamanho</th><td>7.533.446 bytes</td><td>6.317.302 bytes</td></tr><tr><th scope="row">SHA-256</th><td><code>e94d2ea7121e98389b0f5534cc7099abecd7bb65ba4e7cc333d65647948ab6ca</code></td><td><code>9c9a2567eed0260cc7e415415c7b603c0830f265623b71b475c4d78c5803b641</code></td></tr></tbody></table></div>
-<p>Os nomes e versões são declarações dos próprios arquivos, não prova de procedência. Os hashes identificam as duas amostras específicas; uma variante pode ter outro hash e até outros identificadores.</p>
-<h2>2. Primeiro estágio: a embalagem</h2>
-<p>O APK externo traz um arquivo <code>assets/trekound.dat</code> de aproximadamente 5,2 MB. Seu cabeçalho começa com os seis bytes típicos do formato XZ, <code>FD 37 7A 58 5A 00</code>. A descompressão limitada, feita sem execução, revelou outro arquivo ZIP com estrutura de APK e manifesto próprio.</p>
-<p>O manifesto externo declara:</p>
-<pre><code class="language-xml">&lt;uses-permission android:name=&quot;android.permission.REQUEST_INSTALL_PACKAGES&quot; /&gt;</code></pre>
-<p>Essa permissão é compatível com solicitar a instalação de outro pacote. <strong>Não equivale a instalação silenciosa.</strong> O que observei foi um APK externo com essa permissão e o APK interno embutido. A sequência apresentada à vítima, o momento da instalação e as confirmações do sistema não foram verificados no dispositivo.</p>
-<p>O pacote externo também contém bibliotecas nativas para várias arquiteturas e componentes de inicialização proxy. Isso torna importante olhar além do primeiro manifesto, mas não basta para atribuir comportamento específico a cada biblioteca. Entre os recursos do pacote interno, há uma tela em português que apresenta uma suposta atualização. A existência dessa tela não prova que foi a que a vítima viu.</p>
-<h2>3. Segundo estágio: por que a Acessibilidade importa</h2>
-<p>O pacote interno, identificado como <strong>BYPASS</strong>, registra um serviço de Acessibilidade. No XML de configuração, estes atributos aparecem com valor verdadeiro (recorte normalizado para leitura):</p>
-<pre><code class="language-xml">&lt;accessibility-service
-    xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;
-    android:canRetrieveWindowContent=&quot;true&quot;
-    android:canPerformGestures=&quot;true&quot;
-    android:canTakeScreenshot=&quot;true&quot; /&gt;</code></pre>
-<p>Cada atributo muda o que o serviço pode pedir ao Android:</p>
-<ul><li><strong>Conteúdo da janela:</strong> acesso a elementos expostos pela interface, como rótulos e controles. Isso não equivale a ler arquivos privados de outro app.</li><li><strong>Gestos:</strong> possibilidade de simular toques e movimentos. A relevância é que o gesto atua na interface que já está aberta no celular, sem exigir uma falha do aplicativo que recebe o toque.</li><li><strong>Capturas:</strong> capacidade declarada de solicitar imagens da tela, sujeita à versão do Android, ao estado do serviço e às proteções da janela. Não implica captura bem-sucedida de todas as telas.</li><li><strong>Eventos de teclas:</strong> a configuração também declara que pode solicitar filtragem de eventos de teclas. Isso, isoladamente, não prova registro de senhas nem captura do teclado virtual.</li></ul>
-<p>Na prática, se um serviço desse tipo estiver <strong>instalado e ativado</strong>, uma sessão bancária já aberta pode se tornar uma superfície de risco: é possível, em princípio, observar partes da interface e acionar controles expostos. Ainda assim, biometria, confirmações separadas, restrições do Android e proteções do banco podem impedir etapas. O APK não prova que essas barreiras foram contornadas, nem que o código tocou em um botão bancário.</p>
-<p>O manifesto interno também declara acesso à internet, componentes que recebem eventos de reinício, um serviço associado à projeção de tela e uma VPN descrita como filtragem de domínios. São <strong>capacidades declaradas</strong>, não evidência de persistência efetiva, transmissão de tela ou interceptação. A autorização de VPN é independente da Acessibilidade; operar uma VPN local também não significa conseguir ler o conteúdo de conexões bancárias criptografadas.</p>
-<h2>4. Exemplo de triagem sem instalar a amostra</h2>
-<p>Este trecho usa só a biblioteca padrão do Python. Ele calcula o hash do arquivo externo, lista os metadados do item de interesse e lê somente os primeiros seis bytes do recurso compactado. Não extrai nem executa o segundo APK. Use uma cópia de trabalho num ambiente isolado.</p>
-<pre><code class="language-python">from hashlib import sha256
-from pathlib import Path
-from zipfile import ZipFile
-import sys
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex,nofollow"><link rel="canonical" href="https://gentoober-one.github.io/blog/pt/2026/12/analise-estatica-bypass-android.html"><title>Abrindo o BYPASS: um dropper, um BTMOB e duas VPNs falsas | Gentoober</title><style>*{box-sizing:border-box}html{color-scheme:light dark;color:#eef2f8;background:#10151d;font:18px/1.65 system-ui,sans-serif}body{margin:0}header,main,footer{max-width:840px;margin:auto;padding:1rem 1.2rem}header{border-bottom:1px solid #394151;font-weight:700}a{color:#a8cdff;overflow-wrap:anywhere}h1{overflow-wrap:anywhere;font-size:clamp(1.75rem,5vw,3rem);line-height:1.14}h2,h3{line-height:1.25}.date,footer,small{color:#afbac9}li{margin:.6rem 0}pre{background:#1b2534;border:1px solid #394151;border-radius:.5rem;padding:.8rem;font-size:.85rem;overflow:auto}code{font-family:ui-monospace,monospace}img{max-width:100%;height:auto}footer{border-top:1px solid #394151;font-size:.85rem}blockquote{border-left:3px solid #a8cdff;margin-left:0;padding-left:1rem}.table-scroll{overflow-x:auto;border:1px solid #394151;border-radius:.5rem}table{border-collapse:collapse;width:100%;font-size:.88rem}th,td{padding:.6rem;text-align:left;vertical-align:top;border-bottom:1px solid #394151}td code{overflow-wrap:anywhere;white-space:normal}</style></head><body><header><a href="/blog/pt/">Gentoober / Acervo</a></header><main><article><p class="date"><time datetime="2026-12-30">2026-12-30</time> &#183; Análise realizada em <time datetime="2026-12-08">2026-12-08</time> (refeita em 2026-12-30) &#183; <a href="/blog/en/2026/12/analise-estatica-bypass-android.html" hreflang="en-US">Read in English</a></p><h1>Abrindo o BYPASS: um dropper, um BTMOB e duas VPNs falsas</h1>
+<p>Abri o <code>BYPASS_43271150.apk</code> e dentro dele tinha outro APK, e dentro desse um BTMOB - RAT de Android vendido como serviço, com a sigla escrita na própria configuração. Mas o que me chamou mais atenção foram as VPNs. São duas, uma em cada estágio, e nenhuma protege nada: a primeira corta a internet do celular durante a instalação, a segunda impede o aparelho de resolver endereços do Nubank e da GAS Tecnologia.</p>
+<p>Tudo aqui é análise estática. Não instalei, não executei e não conectei no servidor deles.</p>
+<pre><code>externo  com.trekound.tallycounter  5.3.1
+e94d2ea7121e98389b0f5534cc7099abecd7bb65ba4e7cc333d65647948ab6ca
 
-sample = Path(sys.argv[1])
-digest = sha256()
-with sample.open(&quot;rb&quot;) as stream:
-    for block in iter(lambda: stream.read(1024 * 1024), b&quot;&quot;):
-        digest.update(block)
+interno  me.vision.tools            5.2.0
+9c9a2567eed0260cc7e415415c7b603c0830f265623b71b475c4d78c5803b641</code></pre>
+<p><strong>Tirando a casca:</strong></p>
+<p>O segundo APK está em <code>assets/trekound.dat</code>, comprimido em XZ. Essa parte é fácil. O chato é que os dois passaram pelo <a href="https://github.com/luoyesiqiu/dpt-shell">dpt-shell</a>, um packer open source que arranca o corpo dos métodos do DEX e só devolve em tempo de execução. Se você jogar direto no jadx, vai ver um monte de método vazio.</p>
+<p>O bytecode arrancado fica em <code>assets/OoooooOooo</code>, com um XOR de 4 bytes por cima. Um método vazio em Dalvik é só <code>return-void</code> (<code>0e 00</code>), e no arquivo do APK interno os métodos de 2 bytes aparecem quase todos como <code>d7 a5</code>. XOR de um com o outro e metade da chave já saiu. A outra metade sai do mesmo jeito, com os métodos que só retornam uma constante:</p>
+<pre><code>interno: d9 a5 c3 c1    13936 métodos
+externo: 84 bd 59 fb     1228 métodos</code></pre>
+<p>Devolvi cada método pro lugar no DEX, todos bateram em tamanho, e aí sim o jadx mostrou código de verdade.</p>
+<p><strong>Estágio 1 - o dropper:</strong></p>
+<p>O nome do app na tela é "Ьураѕѕ", escrito com letras cirílicas. Parece "Bypass", mas uma busca por "Bypass" não encontra. Ele mostra "Otimizando sistema", "Aguarde o procedimento..." e, no rodapé, "✓ Google Play Protect verificado". Esse último é um <code>TextView</code> com texto fixo, ninguém verificou nada.</p>
+<p>Por trás da tela, a ordem é essa:</p>
+<ul>
+<li>pede permissão de VPN e sobe uma sessão chamada "SecureConnection";</li>
+<li>pede permissão pra instalar apps e fica checando a cada 200 ms até você liberar;</li>
+<li>descomprime o segundo APK e abre a instalação - se você cancelar, ele tenta de novo;</li>
+<li>abre o app instalado, desabilita os próprios componentes e se mata.</li>
+</ul>
+<p>A VPN captura todo o tráfego, IPv4 e IPv6, e o código que lê os pacotes é este:</p>
+<pre><code>while (vpnInterface != null &amp;&amp; fileInputStream.read(buffer) &gt; 0) {
+}</code></pre>
+<p>O corpo do loop é vazio mesmo. Lê o pacote e joga fora. Só escapam 12 apps, entre eles WhatsApp, Telegram, Messenger, Skype e o discador. Meu palpite é que serve pra deixar o Play Protect sem rede na hora da instalação e, ao mesmo tempo, manter a vítima na conversa com quem está aplicando o golpe. O código mostra o corte e a lista de exceções, o motivo é leitura minha.</p>
+<p>Os logs estão todos em português, com a tag <code>AKI</code>: "CRIANDO SESSAO DE INSTALACAO VIA REFLEXAO", "APP JA INSTALADO, ABRINDO...". Quem fez o dropper nem se deu ao trabalho de tirar.</p>
+<p><strong>Estágio 2 - o BTMOB:</strong></p>
+<p>O APK interno é bem mais ofuscado, com classes tipo <code>balancerhkdbyv</code> e strings cifradas uma a uma. Só que a classe de configuração guarda um campo com o valor <code>"BTMOB"</code>, e o caminho do painel é <code>/yaarsa/private/yarsap_80541.php</code>. A <a href="https://www.welivesecurity.com/pt/ameacas-digitais/btmob-o-trojan-de-acesso-remoto-que-avanca-no-brasil/">ESET já tinha escrito sobre ele</a> circulando no Brasil.</p>
+<p>Ele depende da Acessibilidade, e traz páginas HTML pra convencer a vítima a ativar. Uma delas imita a tela de Acessibilidade do próprio Android, com uma caixinha apontando onde tocar. Com o serviço ligado, o código tem:</p>
+<ul>
+<li>keylogger, com opção de acompanhar ao vivo;</li>
+<li>captura do PIN, da senha e do padrão de desbloqueio, lendo os botões da tela de bloqueio (<code>com.android.systemui:id/key[0-9]</code>), e depois o desenho do padrão por gesto pra desbloquear sozinho;</li>
+<li>transmissão de tela, toques e gestos remotos;</li>
+<li>injeção de telas falsas por aplicativo, enviadas pelo servidor;</li>
+<li>ícones alternativos pra se disfarçar de Play Store, Wi-Fi, SIM ou papel de parede.</li>
+</ul>
+<p>Também tem código de SMS, câmera e minerador (XMRig), mas nem tudo funcionaria nessa build: o manifesto não pede permissão de SMS nem de câmera, e o <code>libxmrig.so</code> que o minerador procura não veio no pacote. É sobra do kit.</p>
+<p><strong>A segunda VPN:</strong></p>
+<p>No manifesto ela se descreve como "VPN Domain Filtering". No código, a sessão se chama "PlayerPay Blocker". Ela vira o DNS do celular e responde "esse domínio não existe" pra cinco endereços, guardados como arrays de bytes pra não aparecerem numa busca por string:</p>
+<pre><code>prod-global-app-config.nubank.com.br
+caixa.gastecnologia.com.br
+evg.dnofd.com
+evt-gateway-sa-east-1.apps.dnofd.com
+vob6iba2j2zr3b77zueib2yjh40oegje.lambda-url.sa-east-1.on.aws</code></pre>
+<p>O primeiro é do Nubank, e pelo nome entrega configuração do app. O segundo é da GAS Tecnologia, que faz módulo de segurança pra banco, num subdomínio com o nome da Caixa. Os outros três eu não consegui atribuir a ninguém. O resto da internet continua funcionando, então a vítima não percebe nada. Pra mim o alvo é a proteção antifraude dos apps, mas pra cravar isso precisaria ver como cada um se comporta sem esses endereços.</p>
+<p>Ela volta depois de reiniciar o celular, e discar <code>*#*#7777#*#*</code> abre a tela dela de novo. Pra quem olha, aparece "Proteção ativada".</p>
+<p><strong>O servidor:</strong></p>
+<p>O endereço está cifrado em AES, mas senha, salt e IV estão no mesmo APK. Dá pra tirar os dois, o APK interno e o C2, sem executar nada:</p>
+<pre><code class="language-python">import base64, hashlib, lzma, sys, zipfile
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
-print(&quot;SHA-256:&quot;, digest.hexdigest())
+# estágio 2: só descomprime, não instala nada
+apk = zipfile.ZipFile(sys.argv[1])
+interno = lzma.decompress(apk.read("assets/trekound.dat"))
+print("interno:", hashlib.sha256(interno).hexdigest())
 
-with ZipFile(sample) as apk:
-    members = apk.namelist()
-    print(&quot;Manifesto Android:&quot;, &quot;AndroidManifest.xml&quot; in members)
-    candidate = &quot;assets/trekound.dat&quot;
-    if candidate in members:
-        item = apk.getinfo(candidate)
-        print(&quot;Tamanho do recurso:&quot;, item.file_size)
-        with apk.open(item) as stream:
-            header = stream.read(6)
-        print(&quot;Cabeçalho:&quot;, header.hex(&quot; &quot;))
-        print(&quot;Compatível com XZ:&quot;, header == bytes.fromhex(&quot;FD 37 7A 58 5A 00&quot;))</code></pre>
-<p>A assinatura do formato XZ não é um detector de malware. O valor está na combinação: um APK dentro de outro, permissão para solicitar instalações e, no pacote interno, Acessibilidade com leitura de janela, gestos e captura.</p>
-<h2>5. O que falta para investigar o incidente</h2>
-<p>Para ligar a amostra a uma transação real, eu tentaria estabelecer uma linha do tempo: recebimento do link, instalação dos pacotes, eventual ativação da Acessibilidade ou da VPN, horário das notificações e registro bancário. Horários parecidos ajudam a direcionar a perícia, mas nem a presença do aplicativo nem uma coincidência temporal, sozinhas, identificam quem fez o pagamento. Nesta análise não confirmei servidor de controle, extração de credenciais, acesso a um banco específico ou execução de Pix.</p>
-<p>Se houver suspeita ativa, desconecte o aparelho da rede e use <strong>outro dispositivo</strong> para contatar o banco pelo canal oficial. Se houve Pix fraudulento, conteste a transação e solicite o MED o quanto antes. Preserve as mensagens, o link original, os comprovantes, os horários e os protocolos. Se o aparelho for passar por perícia, evite restaurá-lo antes de combinar a preservação dos registros.</p>
-<h3>Referências</h3>
-<ul><li><a href="https://developer.android.com/reference/android/accessibilityservice/AccessibilityService">Android Developers: AccessibilityService</a></li><li><a href="https://developer.android.com/reference/android/net/VpnService">Android Developers: VpnService</a></li><li><a href="https://www.bcb.gov.br/meubc/faqs/p/o-que-fazer-em-caso-de-golpe-fraude-ou-um-crime">Banco Central: o que fazer em caso de golpe ou fraude</a></li></ul></article></main><footer>Acervo técnico. Publicação original no GitHub.</footer></body></html>
+# C2: senha, salt e IV estão todos dentro do próprio APK
+chave = hashlib.pbkdf2_hmac("sha1", b"4814780584699673", b"2894356330652558", 65536, 16)
+aes = Cipher(algorithms.AES(chave), modes.CBC(b"2230209522049090")).decryptor()
+print("C2:", aes.update(base64.b64decode("nMg2JsLO6RAATSqaOWichQ==")))</code></pre>
+<p>Sai <code>109.111.45[.]59</code>. O painel é HTTP puro e o controle é WebSocket na porta 8080, também sem TLS. O operador consegue trocar esse IP remotamente, então bloquear só ele não resolve por muito tempo.</p>
+<p><strong>Se você instalou isso:</strong></p>
+<p>Coloque o celular em modo avião e ligue pro banco de <em>outro</em> aparelho. Se saiu Pix, <a href="https://www.bcb.gov.br/meubc/faqs/p/o-que-fazer-em-caso-de-golpe-fraude-ou-um-crime">conteste e peça o MED</a> o quanto antes. Troque as senhas, também de outro aparelho, e considere que o PIN do celular já era. Formatar resolve, mas apaga as provas: se for registrar ocorrência ou mandar pra perícia, guarde o link, as mensagens e o APK antes.</p>
+<p><strong>O que ainda está em aberto:</strong> não sei se o servidor ainda responde, porque não conectei nele, e não vi as telas falsas de banco, que vêm de lá. Também não dá pra dizer, só pelo APK, o que foi feito no celular de uma vítima específica - isso depende do aparelho e dos registros do banco.</p></article></main><footer>Acervo técnico. Publicação original no GitHub.</footer></body></html>
