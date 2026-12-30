@@ -6,6 +6,7 @@ e94d2ea7121e98389b0f5534cc7099abecd7bb65ba4e7cc333d65647948ab6ca
 
 interno  me.vision.tools            5.2.0
 9c9a2567eed0260cc7e415415c7b603c0830f265623b71b475c4d78c5803b641</code></pre>
+<p><strong>Sample:</strong> <a href="/blog/samples/BYPASS_43271150.zip" download>BYPASS_43271150.zip</a> (AES, senha <code>infected</code>). É malware de verdade e funcional: abra só em VM ou ambiente isolado, nunca no seu celular. Dentro do zip o arquivo está como <code>.apk.malware</code> pra ninguém instalar sem querer. O APK interno sai dele com o script que está mais abaixo.</p>
 <p><strong>Tirando a casca:</strong></p>
 <p>O segundo APK está em <code>assets/trekound.dat</code>, comprimido em XZ. Essa parte é fácil. O chato é que os dois passaram pelo <a href="https://github.com/luoyesiqiu/dpt-shell">dpt-shell</a>, um packer open source que arranca o corpo dos métodos do DEX e só devolve em tempo de execução. Se você jogar direto no jadx, vai ver um monte de método vazio.</p>
 <p>O bytecode arrancado fica em <code>assets/OoooooOooo</code>, com um XOR de 4 bytes por cima. Um método vazio em Dalvik é só <code>return-void</code> (<code>0e 00</code>), e no arquivo do APK interno os métodos de 2 bytes aparecem quase todos como <code>d7 a5</code>. XOR de um com o outro e metade da chave já saiu. A outra metade sai do mesmo jeito, com os métodos que só retornam uma constante:</p>

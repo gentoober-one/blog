@@ -6,6 +6,7 @@ e94d2ea7121e98389b0f5534cc7099abecd7bb65ba4e7cc333d65647948ab6ca
 
 inner  me.vision.tools            5.2.0
 9c9a2567eed0260cc7e415415c7b603c0830f265623b71b475c4d78c5803b641</code></pre>
+<p><strong>Sample:</strong> <a href="/blog/samples/BYPASS_43271150.zip" download>BYPASS_43271150.zip</a> (AES, password <code>infected</code>). This is real, working malware: only open it in a VM or isolated environment, never on your phone. Inside the zip the file is named <code>.apk.malware</code> so nobody installs it by accident. The inner APK comes out of it with the script further down.</p>
 <p><strong>Peeling the shell off:</strong></p>
 <p>The second APK lives in <code>assets/trekound.dat</code>, compressed with XZ. That part is easy. The annoying part is that both went through <a href="https://github.com/luoyesiqiu/dpt-shell">dpt-shell</a>, an open source packer that rips the method bodies out of the DEX and only puts them back at runtime. Throw it straight into jadx and you get a pile of empty methods.</p>
 <p>The ripped bytecode sits in <code>assets/OoooooOooo</code> with a 4-byte XOR on top. An empty method in Dalvik is just <code>return-void</code> (<code>0e 00</code>), and in the inner APK's file the 2-byte methods almost all show up as <code>d7 a5</code>. XOR one with the other and half the key is out. The other half comes out the same way, from the methods that just return a constant:</p>
